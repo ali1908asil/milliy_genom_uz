@@ -1,0 +1,31 @@
+-- ============================================================
+-- Milliy Genom — PostgreSQL uchun datasource o'zgartirish skripti
+-- ============================================================
+-- Bu fayl FAQAT ko'rsatma. Asl o'zgartirishni quyidagi qadamlar bilan qiling:
+--
+-- 1. Neon.tech da hisob oching → New Project
+-- 2. Connection string ni nusxa oling:
+--    postgresql://user:password@ep-xxx.region.aws.neon.tech/dbname?sslmode=require&schema=public
+--
+-- 3. .env faylida DATABASE_URL ni shu string ga almashtiring
+--
+-- 4. prisma/schema.prisma da datasource ni o'zgartiring:
+--    datasource db {
+--      provider = "postgresql"   // "sqlite" → "postgresql"
+--      url      = env("DATABASE_URL")
+--    }
+--
+-- 5. Prisma ni qayta generate qiling:
+--    bunx prisma generate
+--    bunx prisma db push
+--
+-- 6. Seed ma'lumotlarini yuklang:
+--    bun run db:seed
+--
+-- ============================================================
+-- Schema to'liq PostgreSQL mos — hech qanday SQLite-ga xos tip ishlatilmagan.
+-- Barcha enum'lar String (TS union types + Zod validation) sifatida.
+-- ============================================================
+
+-- PostgreSQL da ishlash uchun hech qanday SQL yozish shart emas —
+-- Prisma db push avtomatik table'larni yaratadi.

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "regions": ["sin1"],
+  "buildCommand": "cp prisma/schema.postgres.prisma prisma/schema.prisma && bunx prisma generate && next build",
+  "installCommand": "bun install",
+  "functions": {
+    "src/app/api/**/route.ts": {
+      "maxDuration": 30
+    }
+  },
+  "crons": []
+}

@@ -1,0 +1,240 @@
+// Milliy Genom — PostgreSQL variant (Vercel deployment uchun)
+// ============================================================
+// Bu fayl Vercel build da schema.prisma ga nusxalanadi:
+//   vercel.json buildCommand: "cp prisma/schema.postgres.prisma prisma/schema.prisma && prisma generate && next build"
+// Lokal/sandbox da schema.prisma (SQLite) ishlatiladi.
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===== IDENTITY =====
+model User {
+  id            String         @id @default(cuid())
+  role          String         @default("USER")
+  name          String
+  phone         String         @unique
+  phoneVerified Boolean        @default(false)
+  telegramId    String?        @unique
+  email         String?        @unique
+  locale        String         @default("uz")
+  plan          String         @default("FREE")
+  planUntil     DateTime?
+  labId         String?
+  lab           Lab?           @relation(fields: [labId], references: [id])
+  corpId        String?
+  corp          Corp?          @relation(fields: [corpId], references: [id])
+  passwordHash  String?
+  consent       Consent?
+  results       HealthResult[]
+  aiThreads     AiThread[]
+  createdAt     DateTime       @default(now())
+}
+
+model Consent {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  version    String
+  acceptedAt DateTime @default(now())
+  ipAddress  String?
+  isActive   Boolean  @default(true)
+  revokedAt  DateTime?
+}
+
+model OtpCode {
+  id        String   @id @default(cuid())
+  phone     String
+  code      String
+  expiresAt DateTime
+  consumed  Boolean  @default(false)
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([phone])
+}
+
+model HealthResult {
+  id            String        @id @default(cuid())
+  userId        String
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source        String
+  status        String        @default("PENDING")
+  fileKey       String?
+  takenAt       DateTime?
+  markers       Marker[]
+  interpretation Interpretation?
+  labId         String?
+  lab           Lab?          @relation(fields: [labId], references: [id])
+  createdAt     DateTime      @default(now())
+
+  @@index([userId])
+}
+
+model Marker {
+  id         String   @id @default(cuid())
+  resultId   String
+  result     HealthResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  code       String
+  nameUz     String
+  value      Float
+  unit       String
+  refLow     Float?
+  refHigh    Float?
+  category   String
+  flag       String
+  kbEntryKey String?
+}
+
+model Interpretation {
+  id                 String   @id @default(cuid())
+  resultId           String   @unique
+  result             HealthResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  summaryUz          String
+  nextStepUz         String
+  aiModel            String
+  guardrailPassed    Boolean  @default(true)
+  needsDoctorReview  Boolean  @default(false)
+  createdAt          DateTime @default(now())
+}
+
+model KnowledgeEntry {
+  key         String   @id
+  nameUz      String
+  nameRu      String
+  category    String
+  refLow      Float?
+  refHigh     Float?
+  unit        String
+  explainUz   String
+  explainRu   String
+  lowMeansUz  String
+  highMeansUz String
+  nextStepUz  String
+  approvedBy  String?
+  approvedAt  DateTime?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model AiThread {
+  id        String     @id @default(cuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resultId  String?
+  messages  AiMessage[]
+  createdAt DateTime   @default(now())
+
+  @@index([userId])
+}
+
+model AiMessage {
+  id            String   @id @default(cuid())
+  threadId      String
+  thread        AiThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  role          String
+  content       String
+  guardrailFlag String?
+  createdAt     DateTime @default(now())
+
+  @@index([threadId])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  interpretId String?
+  aiMessageId String?
+  doctorId    String?
+  verdict     String   @default("PENDING")
+  note        String?
+  createdAt   DateTime @default(now())
+
+  @@index([verdict])
+}
+
+model Lab {
+  id        String         @id @default(cuid())
+  name      String
+  brandLogo String?
+  plan      String
+  users     User[]
+  results   HealthResult[]
+  createdAt DateTime       @default(now())
+}
+
+model Corp {
+  id        String   @id @default(cuid())
+  name      String
+  seats     Int
+  users     User[]
+  createdAt DateTime @default(now())
+}
+
+model Payment {
+  id          String    @id @default(cuid())
+  userId      String?
+  provider    String
+  amountUzs   Int
+  purpose     String
+  status      String    @default("PENDING")
+  providerTxn String?
+  createdAt   DateTime  @default(now())
+  paidAt      DateTime?
+}
+
+model Lead {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String
+  type      String
+  message   String?
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  channel   String
+  title     String
+  body      String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model AppSetting {
+  key   String @id
+  value String
+}
+
+// Kasallik/holat bilim bazasi — navigatsion signal (tashxis EMAS)
+model DiseaseEntry {
+  key            String    @id // "IRON_DEF_ANEMIA"...
+  nameUz         String
+  nameRu         String
+  category       String // A | B | C | D
+  severity       String    @default("MEDIUM") // LOW | MEDIUM | HIGH
+  relatedMarkers String // JSON massiv: bog'liq marker KB keylari
+  symptomsUz     String
+  riskFactorsUz  String
+  nextStepUz     String
+  localContextUz String
+  preventionUz   String
+  explainUz      String    @default("")
+  explainRu      String    @default("")
+  isActive       Boolean   @default(true)
+  approvedBy     String? // doctor/admin id
+  approvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([isActive])
+}

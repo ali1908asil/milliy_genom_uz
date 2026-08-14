@@ -1,0 +1,252 @@
+// Milliy Genom (Sog'liq Navigatori) — Prisma schema
+// ============================================================
+// DUAL-SCHEMA APPROACH:
+//   • Sandbox/lokal: SQLite (bu fayl — faol)
+//   • Vercel/production: prisma/schema.postgres.prisma (build da swap qilinadi)
+// Vercel buildCommand: "cp prisma/schema.postgres.prisma prisma/schema.prisma && prisma generate && next build"
+// ============================================================
+// Enum-like fields are String with TS union types + Zod validation
+// (PostgreSQL native enums ham ishlardi, lekin String ko'p qulayroq:
+//  schema o'zgartirishda migration kerak emas, ikkita DB ga mos).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ===== IDENTITY =====
+model User {
+  id            String         @id @default(cuid())
+  role          String         @default("USER") // USER | DOCTOR | LAB | CORP | ADMIN
+  name          String
+  phone         String         @unique
+  phoneVerified Boolean        @default(false)
+  telegramId    String?        @unique
+  email         String?        @unique
+  locale        String         @default("uz") // uz | ru
+  plan          String         @default("FREE") // FREE | PREMIUM
+  planUntil     DateTime?
+  labId         String?
+  lab           Lab?           @relation(fields: [labId], references: [id])
+  corpId        String?
+  corp          Corp?          @relation(fields: [corpId], references: [id])
+  passwordHash  String? // for quick demo login (seeded users)
+  consent       Consent?
+  results       HealthResult[]
+  aiThreads     AiThread[]
+  createdAt     DateTime       @default(now())
+}
+
+model Consent {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  version    String // consent text version, e.g. "v1.0"
+  acceptedAt DateTime @default(now())
+  ipAddress  String?
+  isActive   Boolean  @default(true) // user can revoke
+  revokedAt  DateTime?
+}
+
+// ===== OTP (MOCK SMS) =====
+model OtpCode {
+  id        String   @id @default(cuid())
+  phone     String
+  code      String // 6-digit code
+  expiresAt DateTime
+  consumed  Boolean  @default(false)
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([phone])
+}
+
+// ===== NATIJA VA SHARH =====
+model HealthResult {
+  id            String        @id @default(cuid())
+  userId        String
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source        String        // UPLOAD_PDF | UPLOAD_IMAGE | MANUAL | LAB_API
+  status        String        @default("PENDING") // PENDING | PARSED | INTERPRETED | REVIEWED
+  fileKey       String? // uploaded PDF/image (local MOCK storage or Vercel Blob)
+  takenAt       DateTime? // analysis date
+  markers       Marker[]
+  interpretation Interpretation?
+  labId         String?
+  lab           Lab?          @relation(fields: [labId], references: [id])
+  createdAt     DateTime      @default(now())
+
+  @@index([userId])
+}
+
+model Marker {
+  id         String   @id @default(cuid())
+  resultId   String
+  result     HealthResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  code       String // "HGB", "FE", "TSH", "VITD"...
+  nameUz     String
+  value      Float
+  unit       String
+  refLow     Float?
+  refHigh    Float?
+  category   String // A | B | C | D
+  flag       String // GREEN | YELLOW | RED | GREY
+  kbEntryKey String? // KnowledgeEntry key
+}
+
+model Interpretation {
+  id                 String   @id @default(cuid())
+  resultId           String   @unique
+  result             HealthResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  summaryUz          String // simple overall summary
+  nextStepUz         String // "Endokrinologga murojaat qiling"
+  aiModel            String
+  guardrailPassed    Boolean  @default(true)
+  needsDoctorReview  Boolean  @default(false) // true if B-category
+  createdAt          DateTime @default(now())
+}
+
+// ===== BILIM BAZASI (retrieval source) =====
+model KnowledgeEntry {
+  key         String   @id // "TSH", "VITD"...
+  nameUz      String
+  nameRu      String
+  category    String // A | B | C | D
+  refLow      Float?
+  refHigh     Float?
+  unit        String
+  explainUz   String // simple explanation (AI source)
+  explainRu   String
+  lowMeansUz  String // what low means
+  highMeansUz String // what high means
+  nextStepUz  String // which doctor
+  approvedBy  String? // doctor id
+  approvedAt  DateTime?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ===== AI SUHBAT =====
+model AiThread {
+  id        String     @id @default(cuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resultId  String?
+  messages  AiMessage[]
+  createdAt DateTime   @default(now())
+
+  @@index([userId])
+}
+
+model AiMessage {
+  id            String   @id @default(cuid())
+  threadId      String
+  thread        AiThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  role          String // "user" | "assistant"
+  content       String
+  guardrailFlag String? // reason if blocked
+  createdAt     DateTime @default(now())
+
+  @@index([threadId])
+}
+
+// ===== DOCTOR AUDIT =====
+model AuditLog {
+  id          String   @id @default(cuid())
+  interpretId String?
+  aiMessageId String?
+  doctorId    String?
+  verdict     String   @default("PENDING") // PENDING | OK | NEEDS_FIX
+  note        String?
+  createdAt   DateTime @default(now())
+
+  @@index([verdict])
+}
+
+// ===== B2B / B2B2C =====
+model Lab {
+  id        String         @id @default(cuid())
+  name      String
+  brandLogo String? // white-label
+  plan      String // "per_patient" | "flat"
+  users     User[]
+  results   HealthResult[]
+  createdAt DateTime       @default(now())
+}
+
+model Corp {
+  id        String   @id @default(cuid())
+  name      String
+  seats     Int
+  users     User[]
+  createdAt DateTime @default(now())
+}
+
+// ===== TO'LOV =====
+model Payment {
+  id          String    @id @default(cuid())
+  userId      String?
+  provider    String // PAYME | CLICK | UZUM | INVOICE
+  amountUzs   Int
+  purpose     String // "premium_sub" | "lab_billing" | "corp"
+  status      String    @default("PENDING") // PENDING | PAID | FAILED | REFUNDED
+  providerTxn String?
+  createdAt   DateTime  @default(now())
+  paidAt      DateTime?
+}
+
+model Lead {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String
+  type      String // "lab" | "corp" | "user"
+  message   String?
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  channel   String // TELEGRAM | SMS | INAPP
+  title     String
+  body      String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ===== APP SETTINGS (MOCK mode flags, pricing, etc.) =====
+model AppSetting {
+  key   String @id
+  value String
+}
+
+// Kasallik/holat bilim bazasi — navigatsion signal (tashxis EMAS)
+model DiseaseEntry {
+  key            String    @id // "IRON_DEF_ANEMIA"...
+  nameUz         String
+  nameRu         String
+  category       String // A | B | C | D
+  severity       String    @default("MEDIUM") // LOW | MEDIUM | HIGH
+  relatedMarkers String // JSON massiv: bog'liq marker KB keylari
+  symptomsUz     String
+  riskFactorsUz  String
+  nextStepUz     String
+  localContextUz String
+  preventionUz   String
+  explainUz      String    @default("")
+  explainRu      String    @default("")
+  isActive       Boolean   @default(true)
+  approvedBy     String? // doctor/admin id
+  approvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([isActive])
+}

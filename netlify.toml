@@ -1,0 +1,40 @@
+# ============================================================
+# Milliy Genom — Netlify Configuration
+# ============================================================
+# Next.js 16 App Router uchun Netlify config.
+# Netlify avtomatik Next.js ni aniqlaydi, lekin build ni sozlaymiz.
+# ============================================================
+
+[build]
+  # Build command: prisma generate (postgres schema) + next build
+  command = "cp prisma/schema.postgres.prisma prisma/schema.prisma && bunx prisma generate && next build"
+  publish = ".next"
+  
+[build.environment]
+  # Node.js versiyasi (Next.js 16 uchun 20+)
+  NODE_VERSION = "20"
+  # Next.js runtime
+  NETLIFY_NEXT_PLUGIN_SKIP = "false"
+  # Prisma engine
+  PRISMA_GENERATE_IN_POSTINSTALL = "true"
+
+# Next.js plugin (avtomatik)
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
+
+# API routes uchun function timeout (30s)
+[functions]
+  node_bundler = "esbuild"
+  
+# Security headers
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+
+# Prisma client ni serverless ga moslashtirish
+[functions."*"]
+  included_files = ["prisma/**/*"]
